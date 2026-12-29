@@ -17,10 +17,11 @@ test('100 MiB 경계와 Release 지정', () => {
   assert.ok(url(3, 'custom.pak').endsWith('/releases/download/mods-1/custom.pak'))
 })
 test('허용 폴더와 Windows 경로 탈출 차단', () => {
-  for (const p of ['C:/bad', '/a', '../a', 'Pal/Content/Paks/a.pak', dest,
+  for (const p of ['C:/bad', '/a', '../a', 'Pal/Content/Paks/a.pak', 'Pal/Binaries/Win64/tbb.dll', dest,
     ...['../a','a/../x','x\\..\\y','C:x','AUX.txt','x.','x//y','x:ads','./x'].map(x => dest+x)])
     assert.throws(() => installPath(p), /경로/)
-  for (const p of [dest+'가.pak','Pal/Binaries/Win64/ue4ss/Mods/a.lua','Pal/Binaries/Win64/Mods/a.dll'])
+  for (const p of [dest+'가.pak','Pal/Binaries/Win64/ue4ss/Mods/a.lua','Pal/Binaries/Win64/Mods/a.dll',
+    'Pal/Content/Paks/LogicMods/a.pak','Pal/Binaries/Win64/dwmapi.dll'])
     assert.equal(installPath(p), p)
 })
 test('샘플 생성과 스키마, 중복, 서버, 패치노트 검증', async t => {

@@ -3,7 +3,8 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 
 const limit = 100 * 1024 * 1024
-const prefixes = ['Pal/Content/Paks/~mods/', 'Pal/Binaries/Win64/ue4ss/', 'Pal/Binaries/Win64/Mods/']
+const prefixes = ['Pal/Content/Paks/~mods/', 'Pal/Content/Paks/LogicMods/', 'Pal/Binaries/Win64/ue4ss/', 'Pal/Binaries/Win64/Mods/']
+const besideGame = ['dwmapi.dll', 'UE4SS.dll', 'UE4SS-settings.ini'].map(f => 'Pal/Binaries/Win64/' + f)
 const encoded = s => s.split('/').map(encodeURIComponent).join('/')
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x)
 const string = x => typeof x === 'string' && x.trim() !== '' && x === x.trim()
@@ -19,7 +20,7 @@ function relative(p) {
   return p
 }
 export function installPath(p) {
-  check(prefixes.some(prefix => relative(p).startsWith(prefix)), '허용되지 않은 경로 ' + p)
+  check(besideGame.includes(relative(p)) || prefixes.some(prefix => p.startsWith(prefix)), '허용되지 않은 경로 ' + p)
   return p
 }
 function url(value, http = false) {
@@ -118,6 +119,7 @@ export async function generate(root, env = {}) {
       info = await digest(fs.createReadStream(local(root, 'modpack/files/' + source)))
       url = downloadUrl(repo, ref, tag, source, info.size, f.releaseAsset)
     }
+    check(f.sha256 === undefined || f.sha256 === info.sha256, '올린 파일이 목록과 다릅니다 ' + f.path)
     files.push({ name: f.name, version: f.version, path: f.path, url, ...info })
   }
   check(string(pack.cover) && (pack.cover === 'assets/cover.jpg' || pack.cover.startsWith('modpack/'))

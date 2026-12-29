@@ -7,12 +7,16 @@ use std::{
     os::windows::fs::MetadataExt, path::{Path, PathBuf},
 };
 
-const PREFIXES: [&str; 3] = [
-    "Pal/Content/Paks/~mods/", "Pal/Binaries/Win64/ue4ss/", "Pal/Binaries/Win64/Mods/",
+pub const PREFIXES: [&str; 4] = [
+    "Pal/Content/Paks/~mods/", "Pal/Content/Paks/LogicMods/", "Pal/Binaries/Win64/ue4ss/", "Pal/Binaries/Win64/Mods/",
+];
+// UE4SS가 게임 실행 파일 옆에 두는 파일. 게임 원본에는 없는 이름만 허용한다.
+pub const FILES: [&str; 3] = [
+    "Pal/Binaries/Win64/dwmapi.dll", "Pal/Binaries/Win64/UE4SS.dll", "Pal/Binaries/Win64/UE4SS-settings.ini",
 ];
 
 pub fn validate_path(p: &str) -> Result<()> {
-    ensure!(PREFIXES.iter().any(|s| p.starts_with(s)), "모드 폴더 밖의 경로입니다.");
+    ensure!(FILES.contains(&p) || PREFIXES.iter().any(|s| p.starts_with(s)), "모드 폴더 밖의 경로입니다.");
     for part in p.split('/') {
         let stem = part.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
         let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
@@ -57,8 +61,8 @@ pub struct State {
 
 #[derive(Serialize)]
 pub struct Mod {
-    name: String,
-    version: String,
+    pub name: String,
+    pub version: String,
 }
 
 impl State {
@@ -99,7 +103,7 @@ pub fn lock(home: &Path) -> Result<File> {
     Ok(file)
 }
 
-fn hash(path: &Path) -> Result<Option<String>> {
+pub fn hash(path: &Path) -> Result<Option<String>> {
     let mut file = match File::open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -155,10 +159,20 @@ fn install(root: &Path, f: &FileSpec, before: Option<&str>, mut source: impl Rea
     Ok(())
 }
 
+// 모드를 지운 뒤 비게 된 폴더만 정리한다. 모드 폴더 자체와 다른 파일이 있는 폴더는 남는다.
+fn prune(root: &Path, rel: &str) {
+    let Some(prefix) = PREFIXES.iter().find(|p| rel.starts_with(**p)) else { return };
+    let mut dir = rel;
+    while let Some((parent, _)) = dir.rsplit_once('/') {
+        if parent.len() < prefix.len() || fs::remove_dir(root.join(parent)).is_err() { return; }
+        dir = parent;
+    }
+}
+
 #[derive(Serialize, Clone)]
 pub struct Progress {
     pub label: &'static str,
-    pub percent: u32,
+    pub percent: Option<u32>,
 }
 
 pub fn run(home: &Path, state: &mut State, manifest: &Manifest, apply: bool,
@@ -171,7 +185,7 @@ pub fn run(home: &Path, state: &mut State, manifest: &Manifest, apply: bool,
     let mut metadata_changed = false;
     let records = state.managed.entry(root.clone()).or_default();
     for (i, rel) in manifest.files.iter().map(|f| &f.path).chain(&manifest.removed_paths).enumerate() {
-        report(Progress { label: "모드 검사 중", percent: (100.0 * i as f64 / total) as u32 });
+        report(Progress { label: "모드 검사 중", percent: Some((100.0 * i as f64 / total) as u32) });
         let key = rel.to_lowercase();
         let wanted = manifest.files.get(i);
         let owned = records.get(&key);
@@ -199,7 +213,7 @@ pub fn run(home: &Path, state: &mut State, manifest: &Manifest, apply: bool,
     let count = downloads.len() as f64;
     for (i, (f, before)) in downloads.into_iter().enumerate() {
         let update = |part: f64| report(Progress {
-            label: "모드 받는 중", percent: (100.0 * (i as f64 + part) / count) as u32,
+            label: "모드 받는 중", percent: Some((100.0 * (i as f64 + part) / count) as u32),
         });
         update(0.0);
         let response = remote::get(&f.url, 1800).context("모드를 받지 못했습니다.")?;
@@ -211,7 +225,8 @@ pub fn run(home: &Path, state: &mut State, manifest: &Manifest, apply: bool,
     for (rel, before) in removals {
         let path = target(&root, rel, false)?;
         ensure!(hash(&path)? == before, "검사 중 파일이 변경되었습니다.");
-        fs::remove_file(path)?;
+        fs::remove_file(&path).context("모드를 지우지 못했습니다. 팰월드를 끄고 다시 눌러 주세요.")?;
+        prune(&root, rel);
         state.managed.get_mut(&root).unwrap().remove(&rel.to_lowercase());
         state.save(home)?;
     }
@@ -225,12 +240,23 @@ mod tests {
     #[test]
     fn allowlist() {
         for prefix in PREFIXES { assert!(validate_path(&format!("{prefix}a/b.lua")).is_ok()); }
-        for bad in ["C:/a", "/abs", "Pal/Content/Paks/a", "Pal/Content/Paks/~mods2/x"] {
+        for file in FILES { assert!(validate_path(file).is_ok()); }
+        for bad in ["Pal/Binaries/Win64/tbb.dll", "C:/a", "/abs", "Pal/Content/Paks/a", "Pal/Content/Paks/~mods2/x"] {
             assert!(validate_path(bad).is_err());
         }
         for bad in ["", "../x", "x/../../y", "a//b", "x\\..\\y", "C:x", "x:ads", "NUL.txt", "x.", "com1"] {
             assert!(validate_path(&format!("{}{bad}", PREFIXES[0])).is_err());
         }
+    }
+    #[test]
+    fn empty_folders() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mods = temp.path().join("Pal/Binaries/Win64/ue4ss/Mods");
+        fs::create_dir_all(mods.join("X/Scripts"))?;
+        fs::write(mods.join("mods.txt"), b"")?;
+        prune(temp.path(), "Pal/Binaries/Win64/ue4ss/Mods/X/Scripts/main.lua");
+        assert!(!mods.join("X").exists() && mods.exists());
+        Ok(())
     }
     #[test]
     fn diff_and_ownership() {

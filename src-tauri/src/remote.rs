@@ -13,6 +13,8 @@ pub struct Config {
     pub manifest_url: Option<String>,
     pub virus_total: Option<String>,
     pub server: Option<Server>,
+    // 서버장 PC에서만 켠다. 실제 권한은 GitHub가 확인한다.
+    pub publisher: bool,
 }
 
 impl Config {
@@ -32,6 +34,10 @@ impl Config {
             return None;
         }
         Some(format!("https://github.com/{repo}"))
+    }
+
+    pub fn slug(&self) -> Option<String> {
+        self.repository().map(|r| r.trim_start_matches("https://github.com/").to_string())
     }
 
     pub fn manifest(&self) -> Option<String> {
@@ -80,7 +86,7 @@ pub struct Note {
 #[serde(rename_all = "camelCase")]
 pub struct Manifest {
     schema_version: u32,
-    version: String,
+    pub version: String,
     pub files: Vec<FileSpec>,
     #[serde(default)]
     pub removed_paths: Vec<String>,

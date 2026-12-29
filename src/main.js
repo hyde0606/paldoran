@@ -5,12 +5,13 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 const $ = selector => document.querySelector(selector)
 const modal = $('dialog')
 const native = isTauri()
-const call = (name, args) => native ? invoke(name, args) : Promise.resolve(null)
+const call = (name, args) => native ? invoke(name, args) : Promise.resolve(window.preview?.(name, args) ?? null)
 let info = { changelog: [], links: {} }
 let busy = false
 let pending = false
 let noticeTimer
 let coverRequest = 0
+let plan = null
 
 function notify(message) {
   const target = modal.open ? $('#feedback') : $('#notice')
@@ -25,7 +26,9 @@ function notify(message) {
 function render() {
   $('#update').hidden = busy || !pending
   $('#play span').textContent = pending ? '업데이트 후 게임 실행' : '게임 실행'
-  for (const id of ['#choose', '#play', '#repair']) $(id).disabled = busy
+  for (const id of ['#choose', '#play', '#repair', '#publish']) $(id).disabled = busy
+  $('#publish').hidden = !info.publisher
+  $('#repair').hidden = !!info.publisher
   document.querySelectorAll('[data-link]').forEach(el => {
     el.hidden = !info.links[el.dataset.link]
   })
@@ -97,13 +100,14 @@ async function mods() {
 
 function show(page) {
   const [title, icon] = {
-    settings: ['설정', 'gear'], history: ['업데이트 내역', 'page'], mods: ['설치된 모드', 'stack']
+    settings: ['설정', 'gear'], history: ['업데이트 내역', 'page'], mods: ['설치된 모드', 'stack'], publish: ['모드 동기화', 'sync']
   }[page]
   modal.dataset.page = page
   $('#heading').textContent = title
   $('#modal-icon').setAttribute('href', '#' + icon)
   $('#feedback').hidden = $('#notice').hidden = true
   $('#preferences').hidden = page !== 'settings'
+  $('#upload').hidden = page !== 'publish'
   $('#list').hidden = page === 'settings'
   $('#list').replaceChildren()
   modal.showModal()
@@ -114,7 +118,8 @@ function show(page) {
 for (const page of ['settings', 'history', 'mods']) $('#' + page).onclick = () => show(page)
 $('#dismiss').onclick = () => modal.close()
 modal.onclick = event => {
-  if (event.target === modal) {
+  // 고르던 내용이 사라지지 않게 동기화 창은 닫기 버튼으로만 닫는다.
+  if (event.target === modal && modal.dataset.page !== 'publish') {
     const rect = modal.getBoundingClientRect()
     if (event.clientX < rect.left || event.clientX > rect.right ||
         event.clientY < rect.top || event.clientY > rect.bottom) modal.close()
@@ -167,6 +172,67 @@ async function sync(apply) {
   if (modal.open && modal.dataset.page === 'mods') await mods()
 }
 
+const labels = { added: '추가', changed: '변경', removed: '삭제' }
+const size = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'
+const picked = () => [...document.querySelectorAll('#list input:checked')].map(box => plan.items[box.value])
+
+function review() {
+  const list = picked()
+  const removed = list.filter(i => i.change === 'removed').length
+  $('#apply').textContent = list.length ? list.length + '개 동기화' : '동기화할 모드를 골라 주세요'
+  $('#apply').disabled = !list.length
+  $('#caution').hidden = !removed && !plan.allMissing
+  $('#caution').textContent = plan.allMissing && !removed
+    ? '배포한 모드가 폴더에 하나도 없습니다. 팰월드 폴더가 맞는지 확인하세요.'
+    : '모드 ' + removed + '개가 참가자 폴더에서도 지워집니다. 세이브에 영향을 줄 수 있습니다.'
+}
+
+function choices() {
+  show('publish')
+  $('#upload').hidden = !plan.items.length
+  if (!plan.items.length) return empty('바뀐 모드가 없습니다. 참가자와 같은 상태입니다.')
+  $('#list').replaceChildren(...plan.items.map((item, i) => {
+    const label = document.createElement('label')
+    const box = document.createElement('input')
+    const chip = document.createElement('b')
+    const name = document.createElement('strong')
+    const detail = document.createElement('span')
+    label.className = 'choice'
+    box.type = 'checkbox'
+    box.value = i
+    box.checked = !item.excluded && !(plan.allMissing && item.change === 'removed')
+    box.onchange = review
+    chip.className = item.change
+    chip.textContent = labels[item.change]
+    name.textContent = item.name
+    detail.textContent = item.change === 'removed' ? '—' : size(item.size)
+    label.append(box, chip, name, detail)
+    return label
+  }))
+  review()
+}
+
+$('#publish').onclick = () => run(async () => {
+  if (!$('#folder').value) {
+    show('settings')
+    return notify('팰월드 폴더를 선택하세요.')
+  }
+  plan = await call('publish_plan')
+  choices()
+})
+$('#apply').onclick = () => {
+  const ids = picked().map(i => i.id)
+  const now = new Date()
+  const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-')
+  modal.close()
+  run(async () => {
+    const live = await call('publish_apply', { signature: plan.signature, ids, date })
+    await refresh()
+    notify(live ? '동기화했습니다. 참가자는 런처를 다시 열면 받습니다.'
+      : '모드는 올렸습니다. 참가자가 받기까지 몇 분 더 걸릴 수 있습니다.')
+  })
+}
+
 $('#choose').onclick = () => run(async () => {
   await folder(true)
   await sync(false)
@@ -207,4 +273,4 @@ if (native) {
     } else if (info.configured) notify('오프라인 상태로 실행합니다.')
   })
   setInterval(status, 60000)
-}
+} else if (window.preview) run(() => Promise.all([refresh(), folder(false)]))

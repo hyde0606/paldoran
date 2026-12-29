@@ -16,6 +16,7 @@
     <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
     <symbol id="cross" viewBox="0 0 24 24"><path d="m5.5 5.5 13 13m0-13-13 13"/></symbol>
     <symbol id="page" viewBox="0 0 24 24"><path d="M4 2.5h16v19H4zM7.5 8h9m-9 4.5h9m-9 4.5h5"/></symbol>
+    <symbol id="sync" viewBox="0 0 24 24"><path d="M4 10a8.2 8.2 0 0 1 14.6-3.4L21 9m0-5.500V9h-5.500M20 14a8.200 8.200 0 0 1-14.600 3.400L3 15m0 5.500V15h5.500"/></symbol>
     <symbol id="stack" viewBox="0 0 24 24"><path d="M2 9 12 3l10 6-10 6zM2 15l10 6 10-6"/></symbol>
   </svg>
   <main>
@@ -35,6 +36,7 @@
     <footer>
       <button id="history"><svg><use href="#page"/></svg>업데이트 내역</button>
       <button id="mods"><svg><use href="#stack"/></svg>설치된 모드</button>
+      <button id="publish" hidden><svg><use href="#sync"/></svg>모드 동기화</button>
       <span id="update" hidden>업데이트 있음</span>
       <span id="activity" role="status" hidden></span>
       <button id="play"><span>게임 실행</span></button>
@@ -59,6 +61,11 @@
         <button data-link="github" hidden>GitHub 저장소 ↗</button>
         <button data-link="virusTotal" hidden>VirusTotal 검사 결과 ↗</button>
       </div>
+    </section>
+    <section id="upload" hidden>
+      <p id="caution" hidden></p>
+      <p>공개 저장소에 올라갑니다. 재배포가 금지된 모드는 체크를 빼 주세요.</p>
+      <button id="apply"></button>
     </section>
     <p id="feedback" role="status" hidden></p>
   </dialog>

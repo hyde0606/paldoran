@@ -112,3 +112,25 @@ input { min-width: 0; flex: 1; padding: 0 14px; border: 1px solid var(--line); b
 .links { gap: 24px; color: #96beff; font-size: 14px }
 .links:has(button:not([hidden])) { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 10px; margin-bottom: -10px }
 #feedback { padding-top: 16px; overflow-wrap: anywhere }
+
+#publish { color: #cfe3ff }
+footer:has(#publish:not([hidden])) { gap: 26px }
+.choice {
+  display: grid; grid-template-columns: 20px 46px 1fr auto; align-items: center; gap: 12px;
+  min-height: 50px; padding: 8px 6px 8px 2px; border-top: 1px solid var(--line); cursor: pointer;
+}
+.choice:first-child { border: 0 }
+.choice:hover { background: #ffffff08 }
+.choice input { width: 20px; height: 20px; flex: none; margin: 0; padding: 0; accent-color: #3f7fe0; cursor: pointer }
+.choice strong { color: #f6f9ff; font-size: 16px; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance }
+.choice:not(:has(:checked)) strong { color: var(--muted); font-weight: 500 }
+.choice span { font-variant-numeric: tabular-nums }
+.choice b { text-align: center; font-size: 12px; line-height: 24px; border-radius: 12px }
+.choice .added { background: #1d4d3f; color: #7ff0c4 }
+.choice .changed { background: #1f4273; color: #a9d0ff }
+.choice .removed { background: #5c2831; color: #ffb3bb }
+#upload { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 14px }
+#upload p { color: var(--muted); font-size: 13px; line-height: 1.5; margin-bottom: 12px; word-break: keep-all; text-wrap: pretty }
+#upload #caution { color: #ffc2a1; font-size: 14px; font-weight: 600 }
+#apply { width: 100%; background: #275ec3; color: white; font-size: 16px; font-weight: 650 }
+#apply:hover:enabled { filter: brightness(1.14) }

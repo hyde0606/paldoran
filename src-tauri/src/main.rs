@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod github;
+mod publish;
 mod remote;
 mod server;
 mod steam;
@@ -8,7 +10,7 @@ mod sync;
 use anyhow::{ensure, Context, Result};
 use remote::{Config, Links, Manifest, Note};
 use serde::Serialize;
-use std::{env, path::PathBuf, sync::Mutex};
+use std::{collections::BTreeSet, env, path::PathBuf, sync::Mutex, thread, time::Duration};
 use tauri::{AppHandle, Emitter, Manager};
 
 struct Runtime {
@@ -48,6 +50,7 @@ async fn worker<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'st
 struct Info {
     connected: bool,
     configured: bool,
+    publisher: bool,
     links: Links,
     changelog: Vec<Note>,
 }
@@ -61,7 +64,7 @@ async fn refresh(app: AppHandle) -> Reply<Info> {
         let connected = manifest.is_some();
         let changelog = manifest.as_ref().map(|m| m.changelog.clone()).unwrap_or_default();
         *rt.manifest.lock().unwrap() = manifest;
-        Ok(Info { connected, configured: url.is_some(), links: rt.links(), changelog })
+        Ok(Info { connected, configured: url.is_some(), publisher: rt.config.publisher, links: rt.links(), changelog })
     }).await
 }
 
@@ -103,13 +106,83 @@ async fn game_dir(choose: bool) -> Reply<Option<PathBuf>> {
 }
 
 #[tauri::command]
-async fn installed() -> Reply<Vec<sync::Mod>> {
-    worker(|| Ok(sync::State::read(&home()?)?.installed())).await
+async fn installed(app: AppHandle) -> Reply<Vec<sync::Mod>> {
+    worker(move || {
+        let state = sync::State::read(&home()?)?;
+        let rt = app.state::<Runtime>();
+        if !rt.config.publisher { return Ok(state.installed()); }
+        // 서버장은 모드를 직접 넣으므로 배포한 목록 중 폴더에 있는 것을 보여 준다.
+        let (Some(root), Some(m)) = (state.game_dir, rt.current()) else { return Ok(vec![]) };
+        let list: BTreeSet<_> = m.files.iter().filter(|f| root.join(&f.path).is_file())
+            .map(|f| (f.name.clone(), f.version.clone())).collect();
+        Ok(list.into_iter().map(|(name, version)| sync::Mod { name, version }).collect())
+    }).await
+}
+
+fn publisher(app: &AppHandle) -> Result<(PathBuf, PathBuf, github::Api)> {
+    let config = &app.state::<Runtime>().config;
+    ensure!(config.publisher, "서버장 PC에서만 쓸 수 있습니다.");
+    let home = home()?;
+    let root = sync::State::read(&home)?.game_dir.filter(|d| steam::valid(d)).context("설정에서 팰월드 폴더를 선택하세요.")?;
+    let _ = app.emit("progress", sync::Progress { label: "GitHub 로그인 확인 중", percent: None });
+    let api = github::Api::login(&config.slug().context("배포 저장소가 연결되지 않았습니다.")?)?;
+    Ok((home, root, api))
+}
+
+fn compare(app: &AppHandle, home: &std::path::Path, root: &std::path::Path, head: &github::Head) -> Result<publish::Plan> {
+    let _ = app.emit("progress", sync::Progress { label: "모드 폴더 확인 중", percent: None });
+    publish::diff(&head.pack, &publish::scan(root, || {})?, &publish::Excluded::read(home))
+}
+
+#[tauri::command]
+async fn publish_plan(app: AppHandle) -> Reply<publish::Plan> {
+    worker(move || {
+        let (home, root, api) = publisher(&app)?;
+        let _lock = sync::lock(&home)?;
+        compare(&app, &home, &root, &api.head()?)
+    }).await
+}
+
+// 참가자가 받을 수 있게 된 것까지 확인하면 true를 돌려준다.
+#[tauri::command]
+async fn publish_apply(app: AppHandle, signature: String, ids: BTreeSet<String>, date: String) -> Reply<bool> {
+    worker(move || {
+        let (home, root, api) = publisher(&app)?;
+        let _lock = sync::lock(&home)?;
+        let head = api.head()?;
+        let plan = compare(&app, &home, &root, &head)?;
+        ensure!(plan.signature == signature, "그 사이 모드가 바뀌었습니다. 목록을 다시 확인해 주세요.");
+        let chosen: Vec<_> = plan.items.iter().filter(|i| ids.contains(&i.id)).collect();
+        let update = publish::compose(&head.pack, &head.changelog, &chosen, &date)?;
+        api.publish(&root, &head, &chosen, &update, |p| {
+            let _ = app.emit("progress", sync::Progress { label: "모드 올리는 중", percent: Some(p) });
+        })?;
+        let mut skip = publish::Excluded::read(&home);
+        for i in plan.items.iter().filter(|i| i.change == publish::Change::Added) {
+            if ids.contains(&i.id) { skip.0.remove(&i.id); } else { skip.0.insert(i.id.clone()); }
+        }
+        skip.save(&home)?;
+        let _ = app.emit("progress", sync::Progress { label: "참가자에게 배포 중", percent: None });
+        let rt = app.state::<Runtime>();
+        let url = rt.config.manifest().context("배포 저장소가 연결되지 않았습니다.")?;
+        for _ in 0..36 {
+            thread::sleep(Duration::from_secs(5));
+            if let Ok(m) = Manifest::fetch(&url) {
+                if m.version == update.version {
+                    *rt.manifest.lock().unwrap() = Some(m);
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }).await
 }
 
 #[tauri::command]
 async fn synchronize(app: AppHandle, apply: bool) -> Reply<bool> {
     worker(move || {
+        // 서버장 폴더가 원본이다. 아직 올리지 않은 변경을 이전 배포본으로 되돌리지 않는다.
+        if app.state::<Runtime>().config.publisher { return Ok(false); }
         let manifest = app.state::<Runtime>().current().context("업데이트 정보를 받을 수 없습니다.")?;
         if manifest.files.is_empty() && manifest.removed_paths.is_empty() { return Ok(false); }
         let home = home()?;
@@ -143,7 +216,7 @@ fn main() {
     tauri::Builder::default()
         .manage(Runtime { config: Config::load(), manifest: Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![refresh, server_status, load_cover, game_dir,
-            installed, synchronize, launch, open_link])
+            installed, synchronize, publish_plan, publish_apply, launch, open_link])
         .run(tauri::generate_context!())
         .expect("런처 창을 열지 못했습니다.");
 }
