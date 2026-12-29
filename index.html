@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>닌도란 팰월드 런처</title>
+  <link rel="stylesheet" href="/src/style.css">
+  <script type="module" src="/src/main.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="gear" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="4.6"/><circle cx="12" cy="12" r="8.6"/>
+      <path d="M12 1v2.4M12 20.6V23M1 12h2.4M20.6 12H23M4.2 4.2l1.7 1.7m12.2 12.2 1.7 1.7M4.2 19.8l1.7-1.7M18.1 5.9l1.7-1.7"/>
+    </symbol>
+    <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="cross" viewBox="0 0 24 24"><path d="m5.5 5.5 13 13m0-13-13 13"/></symbol>
+    <symbol id="page" viewBox="0 0 24 24"><path d="M4 2.5h16v19H4zM7.5 8h9m-9 4.5h9m-9 4.5h5"/></symbol>
+    <symbol id="stack" viewBox="0 0 24 24"><path d="M2 9 12 3l10 6-10 6zM2 15l10 6 10-6"/></symbol>
+  </svg>
+  <main>
+    <section class="hero" data-tauri-drag-region>
+      <img id="cover" src="/assets/cover.jpg" alt="" draggable="false">
+      <header data-tauri-drag-region>
+        <h1>닌도란 팰월드 런처</h1><span class="version">v1.0</span>
+        <nav>
+          <button id="settings" aria-label="설정" title="설정"><svg><use href="#gear"/></svg></button>
+          <button id="minimize" aria-label="최소화" title="최소화"><svg><use href="#minus"/></svg></button>
+          <button id="close" aria-label="닫기" title="닫기"><svg><use href="#cross"/></svg></button>
+        </nav>
+      </header>
+      <div id="status" role="status">서버: 오프라인</div>
+      <div id="notice" role="alert" hidden></div>
+    </section>
+    <footer>
+      <button id="history"><svg><use href="#page"/></svg>업데이트 내역</button>
+      <button id="mods"><svg><use href="#stack"/></svg>설치된 모드</button>
+      <span id="update" hidden>업데이트 있음</span>
+      <span id="activity" role="status" hidden></span>
+      <button id="play"><span>게임 실행</span></button>
+      <progress max="100" hidden></progress>
+    </footer>
+  </main>
+  <dialog aria-labelledby="heading">
+    <div class="modal-head">
+      <svg><use id="modal-icon" href="#gear"/></svg>
+      <h2 id="heading"></h2>
+      <button id="dismiss" aria-label="닫기"><svg><use href="#cross"/></svg></button>
+    </div>
+    <div id="list"></div>
+    <section id="preferences" hidden>
+      <label for="folder">팰월드 설치 폴더</label>
+      <div class="path">
+        <input id="folder" placeholder="설치 폴더를 선택하세요" readonly>
+        <button id="choose">변경</button>
+      </div>
+      <button id="repair">모드 파일 검사(복구)</button>
+      <div class="links">
+        <button data-link="github" hidden>GitHub 저장소 ↗</button>
+        <button data-link="virusTotal" hidden>VirusTotal 검사 결과 ↗</button>
+      </div>
+    </section>
+    <p id="feedback" role="status" hidden></p>
+  </dialog>
+</body>
+</html>

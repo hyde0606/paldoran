@@ -1,0 +1,42 @@
+name: 모드 매니페스트 배포
+on:
+  push:
+    paths:
+      - 'modpack/**'
+      - 'assets/cover.jpg'
+      - 'scripts/generate-manifest.mjs'
+      - '.github/workflows/generate-manifest.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+concurrency:
+  group: modpack-current
+  cancel-in-progress: false
+
+jobs:
+  manifest:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: 생성기 테스트와 매니페스트 생성
+        run: |
+          node --test scripts/generate-manifest.test.mjs
+          node scripts/generate-manifest.mjs
+      - name: 고정 주소로 매니페스트 공개
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view modpack-current >/dev/null 2>&1; then
+            gh release upload modpack-current dist/manifest.json --clobber
+          else
+            gh release create modpack-current dist/manifest.json --target "$GITHUB_SHA" \
+              --title "현재 모드 매니페스트" --notes "런처에서 읽는 최신 모드 목록입니다." --latest=false
+          fi

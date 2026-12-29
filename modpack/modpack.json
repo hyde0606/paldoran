@@ -1,0 +1,11 @@
+{
+  "version": "1.0.0",
+  "repository": "hyde0606/paldoran",
+  "ref": "main",
+  "releaseTag": "mods-1.0.0",
+  "cover": "assets/cover.jpg",
+  "server": { "queryType": "none" },
+  "links": {},
+  "files": [],
+  "removedPaths": []
+}
