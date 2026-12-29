@@ -113,7 +113,8 @@ async fn installed(app: AppHandle) -> Reply<Vec<sync::Mod>> {
         if !rt.config.publisher { return Ok(state.installed()); }
         // 서버장은 모드를 직접 넣으므로 배포한 목록 중 폴더에 있는 것을 보여 준다.
         let (Some(root), Some(m)) = (state.game_dir, rt.current()) else { return Ok(vec![]) };
-        let list: BTreeSet<_> = m.files.iter().filter(|f| root.join(&f.path).is_file())
+        let list: BTreeSet<_> = m.files.iter().filter(|f| root.join(&f.path).is_file()
+                || f.path.rsplit('/').next().is_some_and(|n| root.join(publish::PAKS).join(n).is_file()))
             .map(|f| (f.name.clone(), f.version.clone())).collect();
         Ok(list.into_iter().map(|(name, version)| sync::Mod { name, version }).collect())
     }).await

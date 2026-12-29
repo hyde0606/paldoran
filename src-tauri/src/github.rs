@@ -130,7 +130,7 @@ impl Api {
         }
         let url = format!("{}/repos/{}/releases/{}/assets?name={name}", self.uploads, self.repo, release["id"]);
         let (code, _) = self.raw(self.http.post(url).bearer_auth(&self.token)
-            .header("Content-Type", "application/octet-stream").body(Body::sized(File::open(root.join(&f.path))?, f.size)))?;
+            .header("Content-Type", "application/octet-stream").body(Body::sized(File::open(root.join(&f.source))?, f.size)))?;
         ensure!(code.is_success(), "큰 파일을 올리지 못했습니다. ({}) {}", code.as_u16(), f.path);
         Ok(())
     }
@@ -147,10 +147,10 @@ impl Api {
             if f.size > INLINE {
                 if release.is_none() { release = Some(self.release(&head.branch)?); }
                 self.attach(release.as_ref().unwrap(), root, f)?;
-                ensure!(crate::sync::hash(&root.join(&f.path))?.as_deref() == Some(f.sha256.as_str()),
+                ensure!(crate::sync::hash(&root.join(&f.source))?.as_deref() == Some(f.sha256.as_str()),
                     "올리는 중에 파일이 바뀌었습니다. {}", f.path);
             } else {
-                let data = fs::read(root.join(&f.path))?;
+                let data = fs::read(root.join(&f.source))?;
                 ensure!(format!("{:x}", Sha256::digest(&data)) == f.sha256, "올리는 중에 파일이 바뀌었습니다. {}", f.path);
                 let blob = self.send(Method::POST, "/git/blobs", Some(json!({ "content": STANDARD.encode(data), "encoding": "base64" })))?;
                 tree.push(json!({ "path": format!("modpack/files/{}", f.path), "mode": "100644", "type": "blob", "sha": blob["sha"] }));
@@ -194,7 +194,7 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let dir = tmp.path().join("Pal/Content/Paks/~mods");
         fs::create_dir_all(&dir)?;
-        fs::write(dir.join("작은 모드.pak"), b"small")?;
+        fs::write(dir.join("../작은 모드.pak"), b"small")?;
         fs::write(dir.join("Big.pak"), vec![7u8; INLINE as usize + 1])?;
         let step = |expected: usize| -> Result<()> {
             let head = api.head()?;
@@ -205,7 +205,7 @@ mod tests {
             api.publish(tmp.path(), &head, &all, &update, |_| {})
         };
         step(2)?;
-        fs::remove_file(dir.join("작은 모드.pak"))?;
+        fs::remove_file(dir.join("../작은 모드.pak"))?;
         step(1)?;
         let head = api.head()?;
         assert_eq!(head.pack["version"], "1.0.2");

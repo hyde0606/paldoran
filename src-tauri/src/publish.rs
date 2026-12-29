@@ -11,12 +11,21 @@ pub const INLINE: u64 = 20 * 1024 * 1024;
 pub const RELEASE: &str = "mod-files";
 const MAX: u64 = 2 * 1024 * 1024 * 1024 - 1;
 const UE4SS: &str = "UE4SS";
+pub const PAKS: &str = "Pal/Content/Paks";
 const BUILTIN: [&str; 13] = ["shared", "keybinds", "bpmodloadermod", "bpml_genericfunctions", "cheatmanagerenablermod",
     "consolecommandsmod", "consoleenablermod", "actordumpermod", "splitscreenmod", "linetracemod",
     "jsbluaprofilermod", "kismetdebuggermod", "eventviewermod"];
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Local { pub path: String, pub size: u64, pub sha256: String }
+pub struct Local {
+    // 참가자 폴더에 설치할 경로
+    pub path: String,
+    pub size: u64,
+    pub sha256: String,
+    // 서버장 폴더에서 실제로 읽을 경로
+    #[serde(skip)]
+    pub source: String,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -76,13 +85,38 @@ fn walk(root: &Path, rel: &str, out: &mut Vec<Local>, report: &mut dyn FnMut()) 
     validate_path(rel).with_context(|| format!("올릴 수 없는 파일 이름입니다. {rel}"))?;
     ensure!(meta.len() <= MAX, "2GB가 넘는 파일은 올릴 수 없습니다. {rel}");
     report();
-    out.push(Local { path: rel.into(), size: meta.len(), sha256: hash(&full)?.context("검사 중 파일이 사라졌습니다.")? });
+    out.push(Local { path: rel.into(), source: rel.into(), size: meta.len(), sha256: hash(&full)?.context("검사 중 파일이 사라졌습니다.")? });
+    Ok(())
+}
+
+// Paks 폴더에 바로 넣은 모드. 게임 원본과 섞이지 않게 참가자에게는 ~mods 폴더로 보낸다.
+fn loose(root: &Path, out: &mut Vec<Local>, report: &mut dyn FnMut()) -> Result<()> {
+    let Ok(entries) = fs::read_dir(root.join(PAKS)) else { return Ok(()) };
+    for entry in entries {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        let n = name.to_lowercase();
+        let original = ["pal-windows", "global.", "pakchunk"].iter().any(|p| n.starts_with(p));
+        if entry.file_type()?.is_dir() || original || ![".pak", ".utoc", ".ucas"].iter().any(|e| n.ends_with(e)) { continue; }
+        let path = format!("{}{name}", PREFIXES[0]);
+        validate_path(&path).with_context(|| format!("올릴 수 없는 파일 이름입니다. {name}"))?;
+        let size = entry.metadata()?.len();
+        ensure!(size <= MAX, "2GB가 넘는 파일은 올릴 수 없습니다. {name}");
+        report();
+        let sha256 = hash(&entry.path())?.context("검사 중 파일이 사라졌습니다.")?;
+        if let Some(same) = out.iter().find(|f| f.path.to_lowercase() == path.to_lowercase()) {
+            ensure!(same.sha256 == sha256, "이름이 같은 모드가 Paks와 ~mods 폴더에 하나씩 있습니다. 하나를 지워 주세요. {name}");
+            continue;
+        }
+        out.push(Local { path, source: format!("{PAKS}/{name}"), size, sha256 });
+    }
     Ok(())
 }
 
 pub fn scan(root: &Path, mut report: impl FnMut()) -> Result<Vec<Local>> {
     let mut out = vec![];
     for rel in PREFIXES.iter().map(|p| p.trim_end_matches('/')).chain(FILES) { walk(root, rel, &mut out, &mut report)?; }
+    loose(root, &mut out, &mut report)?;
     out.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(out)
 }
@@ -295,6 +329,23 @@ mod tests {
         let p = plan(root, &pack, &ex);
         let u = compose(&pack, &json!([]), &p.items.iter().collect::<Vec<_>>(), DATE)?;
         assert_eq!(u.pack["removedPaths"], json!(["Pal/Content/Paks/~mods/A.utoc"]));
+        Ok(())
+    }
+
+    #[test]
+    fn loose_paks() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        for original in ["Pal-Windows.pak", "global.utoc", "메모.txt"] { put(root, &format!("{PAKS}/{original}"), "원본"); }
+        put(root, "Pal/Content/Paks/Stack_P.pak", "1");
+        let found = scan(root, || {})?;
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].path.as_str(), found[0].source.as_str()),
+            ("Pal/Content/Paks/~mods/Stack_P.pak", "Pal/Content/Paks/Stack_P.pak"));
+        put(root, "Pal/Content/Paks/~mods/Stack_P.pak", "1");
+        assert_eq!(scan(root, || {})?.len(), 1);
+        put(root, "Pal/Content/Paks/~mods/Stack_P.pak", "2");
+        assert!(scan(root, || {}).is_err());
         Ok(())
     }
 
