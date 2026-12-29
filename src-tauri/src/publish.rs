@@ -111,7 +111,9 @@ pub fn owner(path: &str) -> (String, String) {
             return (format!("{prefix}{name}").to_lowercase(), pretty(name));
         }
     }
-    for prefix in ["Pal/Binaries/Win64/ue4ss/Mods/", "Pal/Binaries/Win64/Mods/"] {
+    // PalSchema 안에 넣는 모드도 각각 따로 센다. 폴더가 먼저 맞는 쪽을 쓴다.
+    for prefix in ["Pal/Binaries/Win64/ue4ss/Mods/PalSchema/mods/", "Pal/Binaries/Win64/Mods/PalSchema/mods/",
+        "Pal/Binaries/Win64/ue4ss/Mods/", "Pal/Binaries/Win64/Mods/"] {
         if let Some((folder, _)) = path.strip_prefix(prefix).and_then(|r| r.split_once('/')) {
             if !BUILTIN.contains(&folder.to_lowercase().as_str()) {
                 return (format!("{prefix}{folder}").to_lowercase(), pretty(folder));
@@ -243,6 +245,8 @@ mod tests {
             ("Pal/Content/Paks/~mods/X-Ray.pak", "X-Ray"),
             ("Pal/Content/Paks/LogicMods/Map.pak", "Map"),
             ("Pal/Binaries/Win64/ue4ss/Mods/Fast/Scripts/main.lua", "Fast"),
+            ("Pal/Binaries/Win64/ue4ss/Mods/PalSchema/dlls/main.dll", "PalSchema"),
+            ("Pal/Binaries/Win64/ue4ss/Mods/PalSchema/mods/Thief/items/a.json", "Thief"),
             ("Pal/Binaries/Win64/ue4ss/Mods/Keybinds/Scripts/main.lua", UE4SS),
             ("Pal/Binaries/Win64/ue4ss/Mods/mods.txt", UE4SS),
             ("Pal/Binaries/Win64/dwmapi.dll", UE4SS),
